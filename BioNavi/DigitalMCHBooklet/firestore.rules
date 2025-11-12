@@ -1,0 +1,165 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isMotherOwner(motherId) {
+      return isAuthenticated() && request.auth.uid == motherId;
+    }
+
+    function isDoctor() {
+      return isAuthenticated() && (
+        (request.auth.token.role != null && request.auth.token.role == 'doctor') ||
+        (request.auth.token.isDoctor != null && request.auth.token.isDoctor == true)
+      );
+    }
+
+    /* ---------- Mothers ---------- */
+    match /mothers/{motherId} {
+      allow read, list: if isAuthenticated();
+      allow write: if isMotherOwner(motherId);
+      allow create: if isAuthenticated() && request.auth.uid == motherId;
+
+      match /anc_visits/{visitId} {
+        allow read, list: if isAuthenticated() && (request.auth.uid == motherId || isDoctor());
+        allow create, update, delete: if isAuthenticated() && (
+          request.auth.uid == motherId ||
+          (isDoctor() && request.resource.data.motherId == motherId)
+        );
+      }
+
+      match /reminders/{reminderId} {
+        // Allow authenticated users to read reminders (role checking happens in frontend)
+        // This is needed for the reminder agent to work across all mothers
+        allow read, list: if isAuthenticated();
+        // Allow mothers to create/update their own reminders
+        // Allow any authenticated user to update reminders (for reminder agent to mark as sent)
+        allow create: if isAuthenticated() && (
+          request.auth.uid == motherId ||
+          isDoctor()
+        );
+        allow update: if isAuthenticated();
+        allow delete: if isAuthenticated() && (
+          request.auth.uid == motherId ||
+          isDoctor()
+        );
+      }
+    }
+
+    /* ---------- Children ---------- */
+    match /children/{childId} {
+      allow create: if true;
+      allow get: if true;
+      allow list: if true;
+      allow update, delete: if isAuthenticated();
+
+      // Nested subcollections under children/{childId}/
+      match /growthRecords/{recordId} {
+        allow read, list: if isAuthenticated();
+        allow create, update, delete: if isAuthenticated();
+      }
+
+      match /nutritionAssessments/{assessmentId} {
+        allow read, list: if isAuthenticated();
+        allow create, update, delete: if isAuthenticated();
+      }
+
+      match /micronutrientRecords/{recordId} {
+        allow read, list: if isAuthenticated();
+        allow create, update, delete: if isAuthenticated();
+      }
+
+      match /immunizationRecords/{recordId} {
+        allow read, list: if isAuthenticated();
+        allow create, update, delete: if isAuthenticated();
+      }
+
+      match /hivFollowUp/{recordId} {
+        allow read, list: if isAuthenticated();
+        allow create, update, delete: if isAuthenticated();
+      }
+
+      match /developmentRecords/{recordId} {
+        allow read, list: if isAuthenticated();
+        allow create, update, delete: if isAuthenticated();
+      }
+    }
+
+    /* ---------- Top-level mothers/child fallbacks ---------- */
+    match /ancVisits/{visitId} {
+      allow read, list: if isAuthenticated() &&
+        (resource.data.motherId == request.auth.uid);
+      allow create: if isAuthenticated() && request.resource.data.motherId == request.auth.uid;
+      allow update, delete: if isAuthenticated() && resource.data.motherId == request.auth.uid;
+    }
+
+    match /vitals/{vitalId} {
+      allow read, list: if isAuthenticated() &&
+        (resource.data.motherId == request.auth.uid);
+      allow create: if isAuthenticated() && request.resource.data.motherId == request.auth.uid;
+      allow update, delete: if isAuthenticated() && resource.data.motherId == request.auth.uid;
+    }
+
+    match /labTests/{testId} {
+      allow read, list: if isAuthenticated() &&
+        (resource.data.motherId == request.auth.uid);
+      allow create: if isAuthenticated() && request.resource.data.motherId == request.auth.uid;
+      allow update, delete: if isAuthenticated() && resource.data.motherId == request.auth.uid;
+    }
+
+    match /medications/{medId} {
+      // Allow authenticated users to read medications (needed for reminder agent)
+      // Role checking happens in frontend
+      allow read, list: if isAuthenticated();
+      allow create: if isAuthenticated() && (
+        request.resource.data.motherId == request.auth.uid ||
+        isDoctor()
+      );
+      allow update, delete: if isAuthenticated() && (
+        resource.data.motherId == request.auth.uid ||
+        isDoctor()
+      );
+    }
+
+    match /postnatalVisits/{visitId} {
+      allow read, list: if isAuthenticated() &&
+        (resource.data.motherId == request.auth.uid);
+      allow create: if isAuthenticated() && request.resource.data.motherId == request.auth.uid;
+      allow update, delete: if isAuthenticated() && resource.data.motherId == request.auth.uid;
+    }
+
+    match /childVisits/{visitId} {
+      allow read, list: if true;
+      allow create: if true;
+      allow update, delete: if isAuthenticated();
+    }
+
+    match /growthRecords/{recordId} {
+      allow read, list: if true;
+      allow create: if true;
+      allow update, delete: if isAuthenticated();
+    }
+
+    match /childImmunizations/{immId} {
+      allow read, list: if true;
+      allow create: if true;
+      allow update, delete: if isAuthenticated();
+    }
+
+    match /immunizations/{immId} {
+      allow read, list: if isAuthenticated() &&
+        (resource.data.motherId == request.auth.uid);
+      allow create: if isAuthenticated() && request.resource.data.motherId == request.auth.uid;
+      allow update, delete: if isAuthenticated() && resource.data.motherId == request.auth.uid;
+    }
+
+    /* ---------- Doctors ---------- */
+    match /doctors/{doctorId} {
+      allow read, list: if isAuthenticated();
+      allow write, create: if isAuthenticated() && request.auth.uid == doctorId;
+    }
+  }
+}
