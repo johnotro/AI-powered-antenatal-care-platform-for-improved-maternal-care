@@ -57,34 +57,42 @@ service cloud.firestore {
       allow update, delete: if isAuthenticated();
 
       // Nested subcollections under children/{childId}/
+      // Allow read/create access similar to child document (public access for child health records)
+      // Require authentication only for update/delete operations
       match /growthRecords/{recordId} {
-        allow read, list: if isAuthenticated();
-        allow create, update, delete: if isAuthenticated();
+        allow read, list: if true;
+        allow create: if true;
+        allow update, delete: if isAuthenticated();
       }
 
       match /nutritionAssessments/{assessmentId} {
-        allow read, list: if isAuthenticated();
-        allow create, update, delete: if isAuthenticated();
+        allow read, list: if true;
+        allow create: if true;
+        allow update, delete: if isAuthenticated();
       }
 
       match /micronutrientRecords/{recordId} {
-        allow read, list: if isAuthenticated();
-        allow create, update, delete: if isAuthenticated();
+        allow read, list: if true;
+        allow create: if true;
+        allow update, delete: if isAuthenticated();
       }
 
       match /immunizationRecords/{recordId} {
-        allow read, list: if isAuthenticated();
-        allow create, update, delete: if isAuthenticated();
+        allow read, list: if true;
+        allow create: if true;
+        allow update, delete: if isAuthenticated();
       }
 
       match /hivFollowUp/{recordId} {
-        allow read, list: if isAuthenticated();
-        allow create, update, delete: if isAuthenticated();
+        allow read, list: if true;
+        allow create: if true;
+        allow update, delete: if isAuthenticated();
       }
 
       match /developmentRecords/{recordId} {
-        allow read, list: if isAuthenticated();
-        allow create, update, delete: if isAuthenticated();
+        allow read, list: if true;
+        allow create: if true;
+        allow update, delete: if isAuthenticated();
       }
     }
 

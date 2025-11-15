@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { collection, addDoc, getDocs, orderBy, query, serverTimestamp, Timestamp } from 'firebase/firestore'
+import { collection, addDoc, getDocs, orderBy, query, serverTimestamp, Timestamp, onSnapshot } from 'firebase/firestore'
 import { Info, ChevronDown, ChevronUp, Loader2, CheckCircle2, AlertTriangle } from 'lucide-react'
 import { db } from '../config/firebase'
 import { useMockAuth } from '../context/MockAuthContext'
@@ -181,59 +181,101 @@ export default function HealthAndDevelopment({
     setToast({ visible: true, message, type })
   }, [])
 
-  const loadRecords = useCallback(async () => {
+  // Set up real-time listener for development records
+  useEffect(() => {
     if (!childId) return
+
     setLoadingRecords(true)
+
+    const devCollection = collection(db, 'children', childId, 'developmentRecords')
+    let devQuery
     try {
-      const devCollection = collection(db, 'children', childId, 'developmentRecords')
-      let snapshot
-      try {
-        const ordered = query(devCollection, orderBy('createdAt', 'desc'))
-        snapshot = await getDocs(ordered)
-      } catch (orderError) {
-        console.warn('Falling back to unordered fetch for development records', orderError)
-        snapshot = await getDocs(devCollection)
+      devQuery = query(devCollection, orderBy('createdAt', 'desc'))
+    } catch (err) {
+      devQuery = devCollection // Fallback to unordered
+    }
+
+    const unsubscribeDev = onSnapshot(
+      devQuery,
+      (snapshot) => {
+        const parsed = snapshot.docs.map((docSnap) => {
+          const data = docSnap.data()
+          const createdAt = formatDate(data.createdAt)
+
+          const milestoneItems = Array.isArray(data.milestones) ? data.milestones : []
+
+          const totalItems = milestoneItems.reduce((sum, category) => {
+            if (!category || !Array.isArray(category.items)) return sum
+            return sum + category.items.length
+          }, 0)
+
+          const achievedItems = milestoneItems.reduce((sum, category) => {
+            if (!category || !Array.isArray(category.items)) return sum
+            return sum + category.items.filter((item) => item.achieved).length
+          }, 0)
+
+          const fallbackScore = totalItems ? Math.round((achievedItems / totalItems) * 100) : 0
+
+          return {
+            id: docSnap.id,
+            ...data,
+            createdAt,
+            developmentScore: data.developmentScore ?? fallbackScore,
+            achievedItems,
+            totalItems
+          }
+        })
+        setRecords(parsed)
+        setLoadingRecords(false)
+      },
+      (err) => {
+        console.warn('Error listening to development records, trying unordered fetch', err)
+        // Fallback to unordered
+        onSnapshot(devCollection, (snapshot) => {
+          const parsed = snapshot.docs.map((docSnap) => {
+            const data = docSnap.data()
+            const createdAt = formatDate(data.createdAt)
+
+            const milestoneItems = Array.isArray(data.milestones) ? data.milestones : []
+
+            const totalItems = milestoneItems.reduce((sum, category) => {
+              if (!category || !Array.isArray(category.items)) return sum
+              return sum + category.items.length
+            }, 0)
+
+            const achievedItems = milestoneItems.reduce((sum, category) => {
+              if (!category || !Array.isArray(category.items)) return sum
+              return sum + category.items.filter((item) => item.achieved).length
+            }, 0)
+
+            const fallbackScore = totalItems ? Math.round((achievedItems / totalItems) * 100) : 0
+
+            return {
+              id: docSnap.id,
+              ...data,
+              createdAt,
+              developmentScore: data.developmentScore ?? fallbackScore,
+              achievedItems,
+              totalItems
+            }
+          }).sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
+          setRecords(parsed)
+          setLoadingRecords(false)
+        })
       }
+    )
 
-      const parsed = snapshot.docs.map((docSnap) => {
-        const data = docSnap.data()
-        const createdAt = formatDate(data.createdAt)
-
-        const milestoneItems = Array.isArray(data.milestones) ? data.milestones : []
-
-        const totalItems = milestoneItems.reduce((sum, category) => {
-          if (!category || !Array.isArray(category.items)) return sum
-          return sum + category.items.length
-        }, 0)
-
-        const achievedItems = milestoneItems.reduce((sum, category) => {
-          if (!category || !Array.isArray(category.items)) return sum
-          return sum + category.items.filter((item) => item.achieved).length
-        }, 0)
-
-        const fallbackScore = totalItems ? Math.round((achievedItems / totalItems) * 100) : 0
-
-        return {
-          id: docSnap.id,
-          ...data,
-          createdAt,
-          developmentScore: data.developmentScore ?? fallbackScore,
-          achievedItems,
-          totalItems
-        }
-      })
-      setRecords(parsed)
-    } catch (error) {
-      console.error('Failed to load development records', error)
-      showToast('Failed to load development records. Please try again later.', 'error')
-    } finally {
-      setLoadingRecords(false)
+    // Cleanup listener
+    return () => {
+      unsubscribeDev()
     }
   }, [childId, showToast])
 
-  useEffect(() => {
-    loadRecords()
-  }, [loadRecords])
+  // Load records function for manual refresh (kept for backward compatibility)
+  const loadRecords = useCallback(async () => {
+    // Real-time listeners handle updates automatically
+    // This function is kept for compatibility but doesn't need to do anything
+  }, [])
 
   const handleMilestoneToggle = (categoryId, milestoneId) => {
     setMilestoneState((prev) => ({

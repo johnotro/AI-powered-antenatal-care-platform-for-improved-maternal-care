@@ -29,6 +29,7 @@ const formatDateValue = (value) => {
 
 export default function MedicationsSupplements({
   medications = [],
+  reminders = [],
   motherId,
   currentDoctor,
   onRefresh,
@@ -72,12 +73,44 @@ export default function MedicationsSupplements({
     setEntries(mapped)
   }, [medications, currentDoctor])
 
+  // Filter out medications with passed reminder dates
+  const filteredEntries = useMemo(() => {
+    const now = new Date()
+    now.setHours(0, 0, 0, 0) // Set to start of day for comparison
+    
+    return entries.filter((med) => {
+      // If medication is not active, keep it
+      if (med.status !== 'Active') return true
+      
+      // Find medication reminders by matching medication name
+      const medicationReminders = reminders.filter(
+        (reminder) => 
+          reminder.category === 'Medication' && 
+          reminder.title?.includes(med.name)
+      )
+      
+      // If no reminders found, keep the medication
+      if (medicationReminders.length === 0) return true
+      
+      // Check if any reminder date has passed
+      const hasPassedReminder = medicationReminders.some((reminder) => {
+        if (!reminder.dueDate) return false
+        const dueDate = new Date(reminder.dueDate)
+        dueDate.setHours(0, 0, 0, 0)
+        return dueDate < now
+      })
+      
+      // Keep medication if reminder date hasn't passed
+      return !hasPassedReminder
+    })
+  }, [entries, reminders])
+
   const summary = useMemo(() => {
-    const activeCount = entries.filter((med) => med.status === 'Active').length
+    const activeCount = filteredEntries.filter((med) => med.status === 'Active').length
     return {
       activeCount,
     }
-  }, [entries])
+  }, [filteredEntries])
 
   const handleOpenModal = () => {
     setFormData({
@@ -230,7 +263,7 @@ export default function MedicationsSupplements({
 
         {/* Medications List */}
         <section className="grid gap-4 sm:gap-6">
-          {entries.map((medication) => (
+          {filteredEntries.map((medication) => (
             <article
               key={medication.id}
               className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl shadow-sm p-5 sm:p-6 transition-shadow hover:shadow-md"
@@ -291,7 +324,7 @@ export default function MedicationsSupplements({
             </article>
           ))}
 
-          {entries.length === 0 && (
+          {filteredEntries.length === 0 && (
             <div className="bg-white dark:bg-gray-800 border border-dashed border-gray-300 dark:border-gray-700 rounded-2xl p-8 text-center text-gray-500 dark:text-gray-400">
               No medications recorded yet.
             </div>

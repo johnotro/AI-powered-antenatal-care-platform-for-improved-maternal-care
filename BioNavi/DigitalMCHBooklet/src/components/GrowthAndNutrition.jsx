@@ -147,57 +147,100 @@ export default function GrowthAndNutrition({
     setToast({ visible: true, message, type })
   }, [])
 
-  // Load records
-  const loadRecords = useCallback(async () => {
-    if (!childId) return
-    setLoading(true)
-    try {
-      // Load growth records
-      const growthCollection = collection(db, 'children', childId, 'growthRecords')
-      let growthSnapshot
-      try {
-        const growthQuery = query(growthCollection, orderBy('dateOfVisit', 'desc'))
-        growthSnapshot = await getDocs(growthQuery)
-      } catch (err) {
-        console.warn('Falling back to unordered fetch for growth records', err)
-        growthSnapshot = await getDocs(growthCollection)
-      }
-      setGrowthRecords(growthSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })))
-
-      // Load nutrition assessments
-      const nutritionCollection = collection(db, 'children', childId, 'nutritionAssessments')
-      let nutritionSnapshot
-      try {
-        const nutritionQuery = query(nutritionCollection, orderBy('createdAt', 'desc'))
-        nutritionSnapshot = await getDocs(nutritionQuery)
-      } catch (err) {
-        console.warn('Falling back to unordered fetch for nutrition assessments', err)
-        nutritionSnapshot = await getDocs(nutritionCollection)
-      }
-      setNutritionAssessments(nutritionSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })))
-
-      // Load micronutrient records
-      const micronutrientCollection = collection(db, 'children', childId, 'micronutrientRecords')
-      let micronutrientSnapshot
-      try {
-        const micronutrientQuery = query(micronutrientCollection, orderBy('dateGiven', 'desc'))
-        micronutrientSnapshot = await getDocs(micronutrientQuery)
-      } catch (err) {
-        console.warn('Falling back to unordered fetch for micronutrient records', err)
-        micronutrientSnapshot = await getDocs(micronutrientCollection)
-      }
-      setMicronutrientRecords(micronutrientSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })))
-    } catch (error) {
-      console.error('Error loading records:', error)
-      showToast('Failed to load records. Please try again.', 'error')
-    } finally {
-      setLoading(false)
-    }
-  }, [childId, showToast])
-
+  // Set up real-time listeners for records
   useEffect(() => {
-    loadRecords()
-  }, [loadRecords])
+    if (!childId) return
+
+    setLoading(true)
+
+    // Listen to growth records in real-time (using subcollection path)
+    const growthCollection = collection(db, 'children', childId, 'growthRecords')
+    let growthQuery
+    try {
+      growthQuery = query(growthCollection, orderBy('dateOfVisit', 'desc'))
+    } catch (err) {
+      growthQuery = growthCollection // Fallback to unordered
+    }
+    
+    const unsubscribeGrowth = onSnapshot(
+      growthQuery,
+      (snapshot) => {
+        setGrowthRecords(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })))
+        setLoading(false)
+      },
+      (err) => {
+        console.warn('Error listening to growth records, trying unordered fetch', err)
+        // Fallback to unordered
+        onSnapshot(growthCollection, (snapshot) => {
+          const records = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))
+            .sort((a, b) => new Date(b.dateOfVisit || 0) - new Date(a.dateOfVisit || 0))
+          setGrowthRecords(records)
+          setLoading(false)
+        })
+      }
+    )
+
+    // Listen to nutrition assessments in real-time
+    const nutritionCollection = collection(db, 'children', childId, 'nutritionAssessments')
+    let nutritionQuery
+    try {
+      nutritionQuery = query(nutritionCollection, orderBy('createdAt', 'desc'))
+    } catch (err) {
+      nutritionQuery = nutritionCollection
+    }
+
+    const unsubscribeNutrition = onSnapshot(
+      nutritionQuery,
+      (snapshot) => {
+        setNutritionAssessments(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })))
+      },
+      (err) => {
+        console.warn('Error listening to nutrition assessments, trying unordered fetch', err)
+        onSnapshot(nutritionCollection, (snapshot) => {
+          const records = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))
+            .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
+          setNutritionAssessments(records)
+        })
+      }
+    )
+
+    // Listen to micronutrient records in real-time
+    const micronutrientCollection = collection(db, 'children', childId, 'micronutrientRecords')
+    let micronutrientQuery
+    try {
+      micronutrientQuery = query(micronutrientCollection, orderBy('dateGiven', 'desc'))
+    } catch (err) {
+      micronutrientQuery = micronutrientCollection
+    }
+
+    const unsubscribeMicronutrient = onSnapshot(
+      micronutrientQuery,
+      (snapshot) => {
+        setMicronutrientRecords(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })))
+      },
+      (err) => {
+        console.warn('Error listening to micronutrient records, trying unordered fetch', err)
+        onSnapshot(micronutrientCollection, (snapshot) => {
+          const records = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))
+            .sort((a, b) => new Date(b.dateGiven || 0) - new Date(a.dateGiven || 0))
+          setMicronutrientRecords(records)
+        })
+      }
+    )
+
+    // Cleanup listeners
+    return () => {
+      unsubscribeGrowth()
+      unsubscribeNutrition()
+      unsubscribeMicronutrient()
+    }
+  }, [childId])
+
+  // Load records function for manual refresh (kept for backward compatibility)
+  const loadRecords = useCallback(async () => {
+    // Real-time listeners handle updates automatically
+    // This function is kept for compatibility but doesn't need to do anything
+  }, [])
 
   // Calculate overview stats
   const overviewStats = useMemo(() => {

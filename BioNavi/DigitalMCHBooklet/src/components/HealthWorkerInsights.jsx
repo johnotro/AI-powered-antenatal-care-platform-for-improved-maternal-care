@@ -110,11 +110,20 @@ export default function HealthWorkerInsights({
   }, [ancVisits])
 
   const upcomingAppointments = useMemo(() => {
+    const now = new Date()
+    now.setHours(0, 0, 0, 0) // Set to start of day for date-only comparison
+    
     const upcoming = reminders
       .filter((reminder) => {
         if (!reminder.dueDate) return false
         const due = new Date(reminder.dueDate)
-        return !Number.isNaN(due.getTime()) && due >= new Date()
+        if (Number.isNaN(due.getTime())) return false
+        
+        // Set to start of day for date-only comparison
+        due.setHours(0, 0, 0, 0)
+        
+        // Only include reminders where the date hasn't passed
+        return due >= now
       })
       .sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate))
       .slice(0, 5)

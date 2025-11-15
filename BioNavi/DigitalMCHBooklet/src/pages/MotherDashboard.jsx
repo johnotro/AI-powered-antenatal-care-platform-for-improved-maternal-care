@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useCallback } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import DashboardHeader from '../components/DashboardHeader'
 import SidebarMother from '../components/SidebarMother'
 import RemindersWidget from '../components/RemindersWidget'
@@ -31,7 +31,8 @@ import {
   saveMotherProfile,
   timestampToDate,
   getReminders,
-  addReminder
+  addReminder,
+  getChildrenByMotherId
 } from '../services/firebaseService'
 import { Bell, Plus, Activity, FileText, Calendar, User, IdCard, CalendarCheck, BookOpen, BarChart3, Phone, Menu, Lock, Loader2 } from 'lucide-react'
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts'
@@ -41,12 +42,14 @@ import { db } from '../config/firebase'
 export default function MotherDashboard() {
   const { isReadOnly, currentDoctor } = useUser()
   const { user } = useMockAuth()
+  const navigate = useNavigate()
   const [activeSection, setActiveSection] = useState('Mother Profile')
   const [activeSubSection, setActiveSubSection] = useState(null) // For nested tabs within merged sections
   const [toast, setToast] = useState({ visible: false, message: '' })
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
+  const [loadingChild, setLoadingChild] = useState(false)
   
   // Mother data state
   const [motherData, setMotherData] = useState(null)
@@ -562,6 +565,35 @@ export default function MotherDashboard() {
     setToast({ visible: true, message })
   }
 
+  const handleGoToChildDashboard = async () => {
+    if (!motherId) {
+      showToast('Error: User not authenticated')
+      return
+    }
+
+    setLoadingChild(true)
+    try {
+      // Fetch children related to this mother
+      const children = await getChildrenByMotherId(motherId)
+      
+      if (children && children.length > 0) {
+        // Navigate to the first child's dashboard
+        const firstChild = children[0]
+        navigate(`/child-dashboard/${firstChild.id}`)
+      } else {
+        // No child found - show message and optionally navigate to registration
+        showToast('No child record found. Please register a child first.')
+        // Optionally navigate to child registration
+        // navigate('/register-child')
+      }
+    } catch (error) {
+      console.error('Error fetching child:', error)
+      showToast('Error: Unable to load child dashboard. Please try again.')
+    } finally {
+      setLoadingChild(false)
+    }
+  }
+
   const handleSubmit = async (type) => {
     if (!motherId) {
       showToast('Error: User not authenticated')
@@ -841,12 +873,20 @@ export default function MotherDashboard() {
                 Switch to the Child Dashboard to track immunizations, growth, and milestones.
               </h3>
             </div>
-            <Link
-              to="/child"
-              className="inline-flex items-center justify-center rounded-lg bg-pink-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-pink-700 focus:outline-none focus:ring-2 focus:ring-pink-300"
+            <button
+              onClick={handleGoToChildDashboard}
+              disabled={loadingChild}
+              className="inline-flex items-center justify-center rounded-lg bg-pink-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-pink-700 focus:outline-none focus:ring-2 focus:ring-pink-300 disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              Go to Child Dashboard
-            </Link>
+              {loadingChild ? (
+                <>
+                  <Loader2 className="animate-spin mr-2" size={16} />
+                  Loading...
+                </>
+              ) : (
+                'Go to Child Dashboard'
+              )}
+            </button>
           </div>
 
           {/* Read-Only Mode Banner */}
@@ -1193,6 +1233,7 @@ export default function MotherDashboard() {
               {activeSubSection === 'medications' && (
                 <MedicationsSupplements
                   medications={medications}
+                  reminders={reminders}
                   motherId={motherId}
                   currentDoctor={currentDoctor}
                   onRefresh={fetchMotherData}

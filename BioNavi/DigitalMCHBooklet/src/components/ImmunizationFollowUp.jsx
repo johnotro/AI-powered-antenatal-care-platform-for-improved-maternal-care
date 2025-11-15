@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from 'react'
-import { collection, addDoc, getDocs, query, orderBy, serverTimestamp, Timestamp } from 'firebase/firestore'
+import { collection, addDoc, getDocs, query, orderBy, serverTimestamp, Timestamp, onSnapshot } from 'firebase/firestore'
 import { Syringe, ChevronDown, ChevronUp, Loader2, CheckCircle2, AlertTriangle, Calendar, Plus, AlertCircle } from 'lucide-react'
 import { db } from '../config/firebase'
 import { useMockAuth } from '../context/MockAuthContext'
@@ -163,48 +163,75 @@ export default function ImmunizationFollowUp({
     setToast({ visible: true, message, type })
   }, [])
 
-  // Load records
-  const loadRecords = useCallback(async () => {
-    if (!childId) return
-    setLoading(true)
-    try {
-      // Load immunizations
-      const immCollection = collection(db, 'children', childId, 'immunizationRecords')
-      let immSnapshot
-      try {
-        const immQuery = query(immCollection, orderBy('dateGivenTimestamp', 'desc'))
-        immSnapshot = await getDocs(immQuery)
-      } catch (err) {
-        console.warn('Falling back to unordered fetch for immunizations', err)
-        immSnapshot = await getDocs(immCollection)
-      }
-      setImmunizationRecords(immSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })))
-
-      // Load HIV follow-up
-      const hivCollection = collection(db, 'children', childId, 'hivFollowUp')
-      let hivSnapshot
-      try {
-        const hivQuery = query(hivCollection, orderBy('createdAt', 'desc'))
-        hivSnapshot = await getDocs(hivQuery)
-      } catch (err) {
-        console.warn('Falling back to unordered fetch for HIV follow-up', err)
-        hivSnapshot = await getDocs(hivCollection)
-      }
-      setHivFollowUpRecords(hivSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })))
-
-      // Load Vitamin A & Deworming (stored in same collection or separate)
-      // For now, we'll track in state
-    } catch (error) {
-      console.error('Error loading records:', error)
-      showToast('Failed to load records. Please try again.', 'error')
-    } finally {
-      setLoading(false)
-    }
-  }, [childId, showToast])
-
+  // Set up real-time listeners for records
   useEffect(() => {
-    loadRecords()
-  }, [loadRecords])
+    if (!childId) return
+
+    setLoading(true)
+
+    // Listen to immunizations in real-time (using subcollection path)
+    const immCollection = collection(db, 'children', childId, 'immunizationRecords')
+    let immQuery
+    try {
+      immQuery = query(immCollection, orderBy('dateGivenTimestamp', 'desc'))
+    } catch (err) {
+      immQuery = immCollection // Fallback to unordered
+    }
+
+    const unsubscribeImmunizations = onSnapshot(
+      immQuery,
+      (snapshot) => {
+        setImmunizationRecords(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })))
+        setLoading(false)
+      },
+      (err) => {
+        console.warn('Error listening to immunizations, trying unordered fetch', err)
+        // Fallback to unordered
+        onSnapshot(immCollection, (snapshot) => {
+          const records = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))
+            .sort((a, b) => new Date(b.dateGivenTimestamp || 0) - new Date(a.dateGivenTimestamp || 0))
+          setImmunizationRecords(records)
+          setLoading(false)
+        })
+      }
+    )
+
+    // Listen to HIV follow-up in real-time
+    const hivCollection = collection(db, 'children', childId, 'hivFollowUp')
+    let hivQuery
+    try {
+      hivQuery = query(hivCollection, orderBy('createdAt', 'desc'))
+    } catch (err) {
+      hivQuery = hivCollection
+    }
+
+    const unsubscribeHiv = onSnapshot(
+      hivQuery,
+      (snapshot) => {
+        setHivFollowUpRecords(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })))
+      },
+      (err) => {
+        console.warn('Error listening to HIV follow-up, trying unordered fetch', err)
+        onSnapshot(hivCollection, (snapshot) => {
+          const records = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))
+            .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
+          setHivFollowUpRecords(records)
+        })
+      }
+    )
+
+    // Cleanup listeners
+    return () => {
+      unsubscribeImmunizations()
+      unsubscribeHiv()
+    }
+  }, [childId])
+
+  // Load records function for manual refresh (kept for backward compatibility)
+  const loadRecords = useCallback(async () => {
+    // Real-time listeners handle updates automatically
+    // This function is kept for compatibility but doesn't need to do anything
+  }, [])
 
   const resetImmunizationForm = () => {
     setImmunizationForm({ vaccineId: '', dateGiven: '', administeredBy: '', remarks: '' })

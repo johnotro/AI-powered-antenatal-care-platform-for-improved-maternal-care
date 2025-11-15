@@ -28,7 +28,7 @@ export default function DashboardHeader({
   loading = false,
   onNotificationsChange,
 }) {
-  const { logout: logoutMockAuth } = useMockAuth()
+  const { logout: logoutMockAuth, user: mockAuthUser } = useMockAuth()
   const { currentDoctor, role, motherProfile, logout: logoutUser } = useUser()
   const navigate = useNavigate()
   const [currentTime, setCurrentTime] = useState(
@@ -49,7 +49,9 @@ export default function DashboardHeader({
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false)
   const notificationsRef = useRef(null)
   
-  const displayName = currentDoctor?.name || motherProfile?.name || 'Guest'
+  // Get mother name from logged-in user data first, then fallback to UserContext
+  const motherName = mockAuthUser?.profile?.name || motherProfile?.name || mockAuthUser?.name
+  const displayName = currentDoctor?.name || motherName || 'Guest'
   const displayRole = currentDoctor ? 'Doctor' : role === 'mother' ? 'Mother (Read-Only)' : 'Guest'
 
   useEffect(() => {
@@ -120,7 +122,8 @@ export default function DashboardHeader({
 
   const markAsRead = (id) => {
     setNotifications((prev) => {
-      const updated = prev.map((n) => (n.id === id ? { ...n, read: true } : n))
+      // Remove notification completely instead of marking as read
+      const updated = prev.filter((n) => n.id !== id)
       onNotificationsChange?.(updated)
       return updated
     })
@@ -128,7 +131,8 @@ export default function DashboardHeader({
 
   const markAllAsRead = () => {
     setNotifications((prev) => {
-      const updated = prev.map((n) => ({ ...n, read: true }))
+      // Remove all read notifications, keep only unread ones
+      const updated = prev.filter((n) => !n.read)
       onNotificationsChange?.(updated)
       return updated
     })

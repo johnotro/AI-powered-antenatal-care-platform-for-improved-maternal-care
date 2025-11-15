@@ -26,7 +26,7 @@ export default function ANCVisitForm({ motherId, onSaved, lastVisitDate }) {
     initialFormState(dayjs().format('YYYY-MM-DD'))
   )
 
-  const readOnly = role === 'mother' || !motherId
+  const readOnly = role === 'mother' || role === 'guest' || !motherId
 
   const lastRecordedVisit = useMemo(
     () => (lastVisitDate ? dayjs(lastVisitDate) : null),

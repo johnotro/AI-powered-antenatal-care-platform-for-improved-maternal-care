@@ -14,8 +14,8 @@ export function UserProvider({ children }) {
   });
   const [childProfile, setChildProfileState] = useState(null);
 
-  // Computed value: isReadOnly is true when role is "mother"
-  const isReadOnly = useMemo(() => role === "mother", [role]);
+  // Computed value: isReadOnly is true when role is "mother" or "guest"
+  const isReadOnly = useMemo(() => role === "mother" || role === "guest", [role]);
 
   // Helper functions for testing/debugging
   const loginAsMother = useCallback(() => {

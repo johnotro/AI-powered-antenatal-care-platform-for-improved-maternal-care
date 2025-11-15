@@ -12,6 +12,7 @@ import ChildDashboard from './pages/ChildDashboard'
 import ChildProfile from './pages/ChildProfile'
 import MaternalImmunization from './pages/MaternalImmunization'
 import RecordGrowthMeasurements from './pages/RecordGrowthMeasurements'
+import VerifyChildMother from './pages/VerifyChildMother'
 import RoleSwitcher from './components/RoleSwitcher'
 import './index.css'
 
@@ -40,6 +41,10 @@ export default function App() {
             <Route path="/child/:childId" element={<ChildProfile />} />
             <Route path="/child/:childId/growth" element={<RecordGrowthMeasurements />} />
             <Route path="/maternal-immunization" element={<MaternalImmunization />} />
+            
+            {/* Verification Route */}
+            <Route path="/verify-child/:childId" element={<VerifyChildMother />} />
+            <Route path="/verify-child" element={<VerifyChildMother />} />
             
             {/* Fallback */}
             <Route path="*" element={<Navigate to="/" replace />} />

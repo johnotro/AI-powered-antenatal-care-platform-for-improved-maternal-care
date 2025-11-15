@@ -1,5 +1,7 @@
 import { useState, useMemo, useEffect } from 'react'
 import { useParams, Navigate, Link } from 'react-router-dom'
+import { doc, onSnapshot, collection, query, where, orderBy } from 'firebase/firestore'
+import { db } from '../config/firebase'
 import DashboardHeader from '../components/DashboardHeader'
 import SidebarChild from '../components/SidebarChild'
 import Modal from '../components/Modal'
@@ -63,89 +65,157 @@ export default function ChildDashboard() {
     [paramChildId, user]
   )
 
-  // Fetch child data from Firebase
+  // Set up real-time listeners for child data
   useEffect(() => {
-    const fetchChildData = async () => {
-      const childId = resolvedChildId
-      if (!childId) {
-        setLoading(false)
-        return
-      }
+    const childId = resolvedChildId
+    if (!childId) {
+      setLoading(false)
+      return
+    }
 
-      try {
-        setLoading(true)
-        setError(null)
-        
-        // Fetch child profile
-        const profile = await getChildProfile(childId)
-        if (profile) {
-          setChildData(profile)
+    setLoading(true)
+    setError(null)
+
+    // Listen to child profile changes in real-time
+    const childProfileRef = doc(db, 'children', childId)
+    const unsubscribeProfile = onSnapshot(
+      childProfileRef,
+      (docSnapshot) => {
+        if (docSnapshot.exists()) {
+          setChildData({ id: docSnapshot.id, ...docSnapshot.data() })
+          setLoading(false)
         } else {
           setError('Profile not found. Please complete your registration.')
           setLoading(false)
-          return
         }
-
-        // Fetch related data - handle each separately to allow partial loading
-        let indexErrorShown = false
-        
-        try {
-          const visits = await getChildVisits(childId)
-          setChildVisits(visits.map(v => ({ ...v, date: timestampToDate(v.date) || v.date })))
-        } catch (err) {
-          console.warn('Error fetching child visits:', err)
-          if (err.code === 'failed-precondition' && !indexErrorShown) {
-            setError('Firestore indexes are being created. Please wait 2-5 minutes and refresh. Check: https://console.firebase.google.com/project/digital-mch/firestore/indexes')
-            indexErrorShown = true
-          }
-          setChildVisits([])
-        }
-
-        try {
-          const growth = await getGrowthRecords(childId)
-          setGrowthRecords(growth.map(g => ({ ...g, recordedAt: timestampToDate(g.recordedAt) || g.recordedAt })))
-        } catch (err) {
-          console.warn('Error fetching growth records:', err)
-          if (err.code === 'failed-precondition' && !indexErrorShown) {
-            setError('Firestore indexes are being created. Please wait 2-5 minutes and refresh.')
-            indexErrorShown = true
-          }
-          setGrowthRecords([])
-        }
-
-        try {
-          const immun = await getChildImmunizations(childId)
-          setImmunizations(immun.map(i => ({ ...i, date: timestampToDate(i.date) || i.date })))
-        } catch (err) {
-          console.warn('Error fetching immunizations:', err)
-          if (err.code === 'failed-precondition' && !indexErrorShown) {
-            setError('Firestore indexes are being created. Please wait 2-5 minutes and refresh.')
-            indexErrorShown = true
-          }
-          setImmunizations([])
-        }
-      } catch (err) {
-        console.error('Error fetching child data:', err)
-        let errorMsg = 'Failed to load data. '
-        
-        if (err.code === 'permission-denied') {
-          errorMsg += 'Permission denied. Please check Firestore security rules are deployed.'
-        } else if (err.code === 'failed-precondition') {
-          errorMsg += 'Firestore indexes are being created. Please wait 2-5 minutes and refresh. Check: https://console.firebase.google.com/project/digital-mch/firestore/indexes'
-        } else if (err.message) {
-          errorMsg += err.message
-        } else {
-          errorMsg += 'Please refresh the page or check your internet connection.'
-        }
-        
-        setError(errorMsg)
-      } finally {
+      },
+      (err) => {
+        console.error('Error listening to child profile:', err)
+        setError('Failed to load child profile. Please refresh the page.')
         setLoading(false)
       }
-    }
+    )
 
-    fetchChildData()
-  }, [resolvedChildId, user])
+    // Listen to child visits in real-time
+    const visitsQuery = query(
+      collection(db, 'childVisits'),
+      where('childId', '==', childId),
+      orderBy('date', 'desc')
+    )
+    const unsubscribeVisits = onSnapshot(
+      visitsQuery,
+      (snapshot) => {
+        const visits = snapshot.docs.map(doc => ({
+          id: doc.id,
+          ...doc.data(),
+          date: timestampToDate(doc.data().date) || doc.data().date
+        }))
+        setChildVisits(visits)
+      },
+      (err) => {
+        if (err.code === 'failed-precondition') {
+          console.warn('Index not ready for child visits, trying unordered fetch')
+          // Fallback to unordered query
+          const fallbackQuery = query(
+            collection(db, 'childVisits'),
+            where('childId', '==', childId)
+          )
+          onSnapshot(fallbackQuery, (snapshot) => {
+            const visits = snapshot.docs.map(doc => ({
+              id: doc.id,
+              ...doc.data(),
+              date: timestampToDate(doc.data().date) || doc.data().date
+            })).sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0))
+            setChildVisits(visits)
+          })
+        } else {
+          console.warn('Error listening to child visits:', err)
+        }
+      }
+    )
+
+    // Listen to growth records in real-time
+    const growthQuery = query(
+      collection(db, 'growthRecords'),
+      where('childId', '==', childId),
+      orderBy('recordedAt', 'desc')
+    )
+    const unsubscribeGrowth = onSnapshot(
+      growthQuery,
+      (snapshot) => {
+        const growth = snapshot.docs.map(doc => ({
+          id: doc.id,
+          ...doc.data(),
+          recordedAt: timestampToDate(doc.data().recordedAt) || doc.data().recordedAt
+        }))
+        setGrowthRecords(growth)
+      },
+      (err) => {
+        if (err.code === 'failed-precondition') {
+          console.warn('Index not ready for growth records, trying unordered fetch')
+          const fallbackQuery = query(
+            collection(db, 'growthRecords'),
+            where('childId', '==', childId)
+          )
+          onSnapshot(fallbackQuery, (snapshot) => {
+            const growth = snapshot.docs.map(doc => ({
+              id: doc.id,
+              ...doc.data(),
+              recordedAt: timestampToDate(doc.data().recordedAt) || doc.data().recordedAt
+            })).sort((a, b) => new Date(b.recordedAt || 0) - new Date(a.recordedAt || 0))
+            setGrowthRecords(growth)
+          })
+        } else {
+          console.warn('Error listening to growth records:', err)
+        }
+      }
+    )
+
+    // Listen to immunizations in real-time
+    const immunizationsQuery = query(
+      collection(db, 'childImmunizations'),
+      where('childId', '==', childId),
+      orderBy('date', 'desc')
+    )
+    const unsubscribeImmunizations = onSnapshot(
+      immunizationsQuery,
+      (snapshot) => {
+        const immun = snapshot.docs.map(doc => ({
+          id: doc.id,
+          ...doc.data(),
+          date: timestampToDate(doc.data().date) || doc.data().date
+        }))
+        setImmunizations(immun)
+      },
+      (err) => {
+        if (err.code === 'failed-precondition') {
+          console.warn('Index not ready for immunizations, trying unordered fetch')
+          const fallbackQuery = query(
+            collection(db, 'childImmunizations'),
+            where('childId', '==', childId)
+          )
+          onSnapshot(fallbackQuery, (snapshot) => {
+            const immun = snapshot.docs.map(doc => ({
+              id: doc.id,
+              ...doc.data(),
+              date: timestampToDate(doc.data().date) || doc.data().date
+            })).sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0))
+            setImmunizations(immun)
+          })
+        } else {
+          console.warn('Error listening to immunizations:', err)
+        }
+      }
+    )
+
+    // Cleanup listeners on unmount or when childId changes
+    return () => {
+      unsubscribeProfile()
+      unsubscribeVisits()
+      unsubscribeGrowth()
+      unsubscribeImmunizations()
+    }
+  }, [resolvedChildId])
 
   // Create merged data object
   const activeChildData = useMemo(() => {
